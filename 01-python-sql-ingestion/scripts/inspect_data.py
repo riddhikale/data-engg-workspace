@@ -8,7 +8,8 @@ print("First 5 records:")
 print(df.limit(5))
 
 print("\nTotal records:")
-print(df.count("*").fetchone()[0])
+total_records = df.count("*").fetchall()[0][0]
+print(total_records)
 
 #display column info
 print("\nDataset schema:")
