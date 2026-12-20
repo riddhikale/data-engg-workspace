@@ -12,3 +12,11 @@ con.execute("""
     LIMIT 5
 """).show()
 
+#calculate average trip distance
+print("\nAverage trip distance:")
+con.execute("""
+    SELECT AVG(trip_distance)
+    FROM yellow_taxi_data
+""").show()
+
+con.close()
