@@ -6,17 +6,21 @@ print("Available tables:")
 print(con.execute("SHOW TABLES").fetchall())
 
 print("\nFirst 5 records:")
-con.execute("""
+result = con.execute("""
     SELECT *
     FROM yellow_taxi_data
     LIMIT 5
-""").show()
+""").fetchall()
+
+print(result)
 
 #calculate average trip distance
 print("\nAverage trip distance:")
-con.execute("""
+result = con.execute("""
     SELECT AVG(trip_distance)
     FROM yellow_taxi_data
-""").show()
+""").fetchone()
+
+print(result[0])
 
 con.close()
