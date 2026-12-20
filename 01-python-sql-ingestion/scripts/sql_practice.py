@@ -26,5 +26,30 @@ run_query("2. Average fare by passenger count", """
     ORDER BY passenger_count
 """)
 
+# 3. Longest trips
+run_query("3. Longest trips", """
+    SELECT trip_distance, fare_amount, total_amount
+    FROM yellow_taxi_data
+    ORDER BY trip_distance DESC
+    LIMIT 10
+""")
+
+# 4. Trips by pickup date
+run_query("4. Trips by pickup date", """
+    SELECT CAST(tpep_pickup_datetime AS DATE) AS pickup_date,
+           COUNT(*) AS total_trips
+    FROM yellow_taxi_data
+    GROUP BY pickup_date
+    ORDER BY pickup_date
+    LIMIT 10
+""")
+
+# 5. Average trip duration in minutes
+run_query("5. Average trip duration", """
+    SELECT AVG(
+        EPOCH(tpep_dropoff_datetime - tpep_pickup_datetime) / 60
+    ) AS avg_duration_minutes
+    FROM yellow_taxi_data
+""")
 
 con.close()
