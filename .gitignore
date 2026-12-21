@@ -6,6 +6,13 @@ __pycache__/
 # C extensions
 *.so
 
+# Local database files
+*.db
+*.duckdb
+
+# Downloaded datasets
+*.parquet
+
 # Distribution / packaging
 .Python
 build/
