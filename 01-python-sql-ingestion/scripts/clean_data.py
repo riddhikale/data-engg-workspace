@@ -16,5 +16,24 @@ con.execute("""
         AND total_amount >= 0
 """)
 
+#compare raw and cleaned records
+print("Raw records:")
+print(con.execute("""
+    SELECT COUNT(*) FROM yellow_taxi_data
+""").fetchone()[0])
+
+print("\nCleaned records:")
+print(con.execute("""
+    SELECT COUNT(*) FROM yellow_taxi_cleaned
+""").fetchone()[0])
+
+#check cleaned date range
+print("\nCleaned date range:")
+print(con.execute("""
+    SELECT
+        MIN(tpep_pickup_datetime),
+        MAX(tpep_pickup_datetime)
+    FROM yellow_taxi_cleaned
+""").fetchone())
 
 con.close()
