@@ -1,4 +1,3 @@
-
 import argparse
 import duckdb
 from pathlib import Path
