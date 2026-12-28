@@ -62,19 +62,21 @@ try:
             f"{null_count:,} nulls"
         )
 
-    # 3. Check duplicate records and IDs
+        # 3. Check duplicate records and IDs
     taxi_duplicates = con.execute("""
-        SELECT COUNT(*) - COUNT(DISTINCT row_value)
+        SELECT COUNT(*)
         FROM (
-            SELECT hash(*) AS row_value
+            SELECT *
             FROM yellow_taxi_data
+            GROUP BY ALL
+            HAVING COUNT(*) > 1
         )
     """).fetchone()[0]
 
     check(
         "No duplicate taxi records",
         taxi_duplicates == 0,
-        f"{taxi_duplicates:,} duplicates"
+        f"{taxi_duplicates:,} duplicate groups"
     )
 
     zone_duplicates = con.execute("""
