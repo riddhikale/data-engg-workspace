@@ -1,59 +1,164 @@
+
 import duckdb
 
-con = duckdb.connect("taxi_rides.db")
+
+DATABASE_PATH = "taxi_rides.duckdb"
+
+con = duckdb.connect(DATABASE_PATH, read_only=True)
+
+failures = []
 
 
-def run_query(title, query):
-    print(f"\n{title}")
-    result = con.execute(query).fetchall()
+def check(name, passed, details):
+    status = "PASS" if passed else "FAIL"
 
-    for row in result:
-        print(row)
+    print(f"[{status}] {name}: {details}")
+
+    if not passed:
+        failures.append(name)
 
 
-# 1. Check pickup date range
-run_query("1. Pickup date range", """
-    SELECT
-        MIN(tpep_pickup_datetime),
-        MAX(tpep_pickup_datetime)
-    FROM yellow_taxi_data
-""")
+try:
+    print("RAW DATA QUALITY CHECKS")
 
-# 2. Check invalid passenger counts
-run_query("2. Passenger count distribution", """
-    SELECT
-        passenger_count,
-        COUNT(*) AS total_records
-    FROM yellow_taxi_data
-    GROUP BY passenger_count
-    ORDER BY passenger_count
-""")
+    # 1. Check non-empty tables
+    tables = [
+        "yellow_taxi_data",
+        "taxi_zone_lookup",
+        "github_issues"
+    ]
 
-# 3. Check unusual trip distances
-run_query("3. Distance anomalies", """
-    SELECT
-        COUNT(*) AS total_records,
-        SUM(CASE WHEN trip_distance <= 0 THEN 1 ELSE 0 END) AS zero_or_negative,
-        SUM(CASE WHEN trip_distance > 100 THEN 1 ELSE 0 END) AS above_100_miles
-    FROM yellow_taxi_data
-""")
+    for table in tables:
+        count = con.execute(
+            f"SELECT COUNT(*) FROM {table}"
+        ).fetchone()[0]
 
-# 4. Check negative fares and amounts
-run_query("4. Negative amount checks", """
-    SELECT
-        SUM(CASE WHEN fare_amount < 0 THEN 1 ELSE 0 END) AS negative_fares,
-        SUM(CASE WHEN total_amount < 0 THEN 1 ELSE 0 END) AS negative_totals
-    FROM yellow_taxi_data
-""")
+        check(
+            f"{table} is not empty",
+            count > 0,
+            f"{count:,} records"
+        )
 
-# 5. Check invalid trip durations
-run_query("5. Trip duration checks", """
-    SELECT
-        SUM(CASE
-            WHEN tpep_dropoff_datetime <= tpep_pickup_datetime
-            THEN 1 ELSE 0
-        END) AS invalid_duration_records
-    FROM yellow_taxi_data
-""")
+    # 2. Check required taxi columns for nulls
+    required_columns = [
+        "tpep_pickup_datetime",
+        "tpep_dropoff_datetime",
+        "trip_distance",
+        "PULocationID",
+        "DOLocationID",
+        "fare_amount",
+        "total_amount"
+    ]
 
-con.close()
+    for column in required_columns:
+        null_count = con.execute(
+            f'SELECT COUNT(*) FROM yellow_taxi_data '
+            f'WHERE "{column}" IS NULL'
+        ).fetchone()[0]
+
+        check(
+            f"{column} has no nulls",
+            null_count == 0,
+            f"{null_count:,} nulls"
+        )
+
+    # 3. Check duplicate records and IDs
+    taxi_duplicates = con.execute("""
+        SELECT COUNT(*) - COUNT(DISTINCT row_value)
+        FROM (
+            SELECT hash(*) AS row_value
+            FROM yellow_taxi_data
+        )
+    """).fetchone()[0]
+
+    check(
+        "No duplicate taxi records",
+        taxi_duplicates == 0,
+        f"{taxi_duplicates:,} duplicates"
+    )
+
+    zone_duplicates = con.execute("""
+        SELECT COUNT(*) - COUNT(DISTINCT LocationID)
+        FROM taxi_zone_lookup
+    """).fetchone()[0]
+
+    check(
+        "No duplicate taxi LocationIDs",
+        zone_duplicates == 0,
+        f"{zone_duplicates:,} duplicates"
+    )
+
+    github_duplicates = con.execute("""
+        SELECT COUNT(*) - COUNT(DISTINCT id)
+        FROM github_issues
+    """).fetchone()[0]
+
+    check(
+        "No duplicate GitHub issue IDs",
+        github_duplicates == 0,
+        f"{github_duplicates:,} duplicates"
+    )
+
+    # 4. Check valid taxi values
+    invalid_timestamps = con.execute("""
+        SELECT COUNT(*)
+        FROM yellow_taxi_data
+        WHERE tpep_dropoff_datetime < tpep_pickup_datetime
+    """).fetchone()[0]
+
+    check(
+        "Valid trip timestamps",
+        invalid_timestamps == 0,
+        f"{invalid_timestamps:,} invalid records"
+    )
+
+    negative_distances = con.execute("""
+        SELECT COUNT(*)
+        FROM yellow_taxi_data
+        WHERE trip_distance < 0
+    """).fetchone()[0]
+
+    check(
+        "Non-negative trip distances",
+        negative_distances == 0,
+        f"{negative_distances:,} invalid records"
+    )
+
+    # 5. Report unexpected date ranges
+    outside_january = con.execute("""
+        SELECT COUNT(*)
+        FROM yellow_taxi_data
+        WHERE tpep_pickup_datetime < TIMESTAMP '2026-01-01'
+           OR tpep_pickup_datetime >= TIMESTAMP '2026-02-01'
+    """).fetchone()[0]
+
+    print(
+        f"[INFO] Pickup records outside January 2026: "
+        f"{outside_january:,}"
+    )
+
+    # 6. Report negative fares (not automatically failures)
+    negative_fares = con.execute("""
+        SELECT COUNT(*)
+        FROM yellow_taxi_data
+        WHERE fare_amount < 0
+    """).fetchone()[0]
+
+    print(f"[INFO] Negative fare records: {negative_fares:,}")
+
+finally:
+    con.close()
+
+
+# 7. Fail fast if critical checks fail
+print("\nVALIDATION SUMMARY")
+
+if failures:
+    print(f"Failed checks: {len(failures)}")
+
+    for failure in failures:
+        print(f"- {failure}")
+
+    raise SystemExit(1)
+
+print("All critical raw-data checks passed.")
