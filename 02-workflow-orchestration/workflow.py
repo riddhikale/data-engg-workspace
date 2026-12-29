@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from datetime import date
 
 from prefect import flow, task
 
@@ -44,7 +45,13 @@ def validate_data():
 
 
 @flow(name="NYC Taxi Data Pipeline")
-def taxi_pipeline(year=2026, month="01", service="yellow"):
+def taxi_pipeline(
+    execution_date: date = date(2026, 1, 1),
+    service: str = "yellow",
+):
+    year = execution_date.year
+    month = f"{execution_date.month:02d}"
+
     download_future = download_data.submit(year, month, service)
 
     load_future = load_data.submit(
