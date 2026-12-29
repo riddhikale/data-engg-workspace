@@ -43,3 +43,23 @@ def validate_data():
     )
 
 
+@flow(name="NYC Taxi Data Pipeline")
+def taxi_pipeline(year=2026, month="01", service="yellow"):
+    download_future = download_data.submit(year, month, service)
+
+    load_future = load_data.submit(
+        year,
+        month,
+        service,
+        wait_for=[download_future],
+    )
+
+    validation_future = validate_data.submit(
+        wait_for=[load_future],
+    )
+
+    validation_future.result()
+
+
+if __name__ == "__main__":
+    taxi_pipeline()
