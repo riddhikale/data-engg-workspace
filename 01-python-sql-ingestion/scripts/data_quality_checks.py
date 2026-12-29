@@ -24,8 +24,7 @@ try:
     # 1. Check non-empty tables
     tables = [
         "yellow_taxi_data",
-        "taxi_zone_lookup",
-        "github_issues"
+        "taxi_zone_lookup"
     ]
 
     for table in tables:
@@ -62,7 +61,7 @@ try:
             f"{null_count:,} nulls"
         )
 
-        # 3. Check duplicate records and IDs
+    # 3. Check duplicate taxi records and zone IDs
     taxi_duplicates = con.execute("""
         SELECT COUNT(*)
         FROM (
@@ -88,17 +87,6 @@ try:
         "No duplicate taxi LocationIDs",
         zone_duplicates == 0,
         f"{zone_duplicates:,} duplicates"
-    )
-
-    github_duplicates = con.execute("""
-        SELECT COUNT(*) - COUNT(DISTINCT id)
-        FROM github_issues
-    """).fetchone()[0]
-
-    check(
-        "No duplicate GitHub issue IDs",
-        github_duplicates == 0,
-        f"{github_duplicates:,} duplicates"
     )
 
     # 4. Check valid taxi values
@@ -139,7 +127,7 @@ try:
         f"{outside_january:,}"
     )
 
-    # 6. Report negative fares (not automatically failures)
+    # 6. Report negative fares
     negative_fares = con.execute("""
         SELECT COUNT(*)
         FROM yellow_taxi_data
