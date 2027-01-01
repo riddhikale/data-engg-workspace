@@ -3,6 +3,7 @@ import sys
 from datetime import date
 
 from prefect import flow, task
+from prefect.runtime import flow_run
 
 
 @task(name="Download Taxi Data")
@@ -46,11 +47,21 @@ def validate_data():
 
 @flow(name="NYC Taxi Data Pipeline")
 def taxi_pipeline(
-    execution_date: date = date(2026, 1, 1),
+    execution_date: date | None = None,
     service: str = "yellow",
 ):
+    if execution_date is None:
+        scheduled_time = flow_run.scheduled_start_time
+
+        if scheduled_time is not None:
+            execution_date = scheduled_time.date()
+        else:
+            execution_date = date.today()
+
     year = execution_date.year
     month = f"{execution_date.month:02d}"
+
+    print(f"Processing {service} taxi data for {year}-{month}")
 
     download_future = download_data.submit(year, month, service)
 
