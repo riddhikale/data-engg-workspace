@@ -1,9 +1,14 @@
+
 import subprocess
 import sys
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from prefect import flow, task
 from prefect.runtime import flow_run
+
+
+TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
 @task(name="Download Taxi Data")
@@ -35,11 +40,13 @@ def load_data(year, month, service):
 
 
 @task(name="Validate Data")
-def validate_data():
+def validate_data(year, month):
     subprocess.run(
         [
             sys.executable,
             "01-python-sql-ingestion/scripts/data_quality_checks.py",
+            "--year", str(year),
+            "--month", str(month),
         ],
         check=True,
     )
@@ -54,9 +61,10 @@ def taxi_pipeline(
         scheduled_time = flow_run.scheduled_start_time
 
         if scheduled_time is not None:
-            execution_date = scheduled_time.date()
+            execution_date = scheduled_time.astimezone(TIMEZONE).date()
         else:
-            execution_date = date.today()
+            from datetime import datetime
+            execution_date = datetime.now(TIMEZONE).date()
 
     year = execution_date.year
     month = f"{execution_date.month:02d}"
@@ -73,6 +81,8 @@ def taxi_pipeline(
     )
 
     validation_future = validate_data.submit(
+        year,
+        month,
         wait_for=[load_future],
     )
 
@@ -80,4 +90,8 @@ def taxi_pipeline(
 
 
 if __name__ == "__main__":
-    taxi_pipeline()
+    taxi_pipeline.serve(
+        name="nyc-taxi-monthly",
+        cron="0 6 1 * *",
+        timezone="Asia/Kolkata",
+    )
