@@ -1,17 +1,33 @@
 
+import argparse
+from datetime import datetime
+
 import duckdb
 
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--year", type=int, required=True)
+parser.add_argument("--month", type=int, required=True)
+args = parser.parse_args()
+
+if not 1 <= args.month <= 12:
+    parser.error("--month must be between 1 and 12")
+
+start_date = datetime(args.year, args.month, 1)
+
+if args.month == 12:
+    end_date = datetime(args.year + 1, 1, 1)
+else:
+    end_date = datetime(args.year, args.month + 1, 1)
 
 DATABASE_PATH = "taxi_rides.duckdb"
 
 con = duckdb.connect(DATABASE_PATH, read_only=True)
-
 failures = []
 
 
 def check(name, passed, details):
     status = "PASS" if passed else "FAIL"
-
     print(f"[{status}] {name}: {details}")
 
     if not passed:
@@ -20,11 +36,11 @@ def check(name, passed, details):
 
 try:
     print("RAW DATA QUALITY CHECKS")
+    print(f"Validation period: {args.year}-{args.month:02d}")
 
-    # 1. Check non-empty tables
     tables = [
         "yellow_taxi_data",
-        "taxi_zone_lookup"
+        "taxi_zone_lookup",
     ]
 
     for table in tables:
@@ -35,10 +51,9 @@ try:
         check(
             f"{table} is not empty",
             count > 0,
-            f"{count:,} records"
+            f"{count:,} records",
         )
 
-    # 2. Check required taxi columns for nulls
     required_columns = [
         "tpep_pickup_datetime",
         "tpep_dropoff_datetime",
@@ -46,7 +61,7 @@ try:
         "PULocationID",
         "DOLocationID",
         "fare_amount",
-        "total_amount"
+        "total_amount",
     ]
 
     for column in required_columns:
@@ -58,10 +73,9 @@ try:
         check(
             f"{column} has no nulls",
             null_count == 0,
-            f"{null_count:,} nulls"
+            f"{null_count:,} nulls",
         )
 
-    # 3. Check duplicate taxi records and zone IDs
     taxi_duplicates = con.execute("""
         SELECT COUNT(*)
         FROM (
@@ -75,7 +89,7 @@ try:
     check(
         "No duplicate taxi records",
         taxi_duplicates == 0,
-        f"{taxi_duplicates:,} duplicate groups"
+        f"{taxi_duplicates:,} duplicate groups",
     )
 
     zone_duplicates = con.execute("""
@@ -86,10 +100,9 @@ try:
     check(
         "No duplicate taxi LocationIDs",
         zone_duplicates == 0,
-        f"{zone_duplicates:,} duplicates"
+        f"{zone_duplicates:,} duplicates",
     )
 
-    # 4. Check valid taxi values
     invalid_timestamps = con.execute("""
         SELECT COUNT(*)
         FROM yellow_taxi_data
@@ -99,7 +112,7 @@ try:
     check(
         "Valid trip timestamps",
         invalid_timestamps == 0,
-        f"{invalid_timestamps:,} invalid records"
+        f"{invalid_timestamps:,} invalid records",
     )
 
     negative_distances = con.execute("""
@@ -111,23 +124,21 @@ try:
     check(
         "Non-negative trip distances",
         negative_distances == 0,
-        f"{negative_distances:,} invalid records"
+        f"{negative_distances:,} invalid records",
     )
 
-    # 5. Report unexpected date ranges
-    outside_january = con.execute("""
+    outside_period = con.execute("""
         SELECT COUNT(*)
         FROM yellow_taxi_data
-        WHERE tpep_pickup_datetime < TIMESTAMP '2026-01-01'
-           OR tpep_pickup_datetime >= TIMESTAMP '2026-02-01'
-    """).fetchone()[0]
+        WHERE tpep_pickup_datetime < ?
+           OR tpep_pickup_datetime >= ?
+    """, [start_date, end_date]).fetchone()[0]
 
     print(
-        f"[INFO] Pickup records outside January 2026: "
-        f"{outside_january:,}"
+        f"[INFO] Pickup records outside "
+        f"{args.year}-{args.month:02d}: {outside_period:,}"
     )
 
-    # 6. Report negative fares
     negative_fares = con.execute("""
         SELECT COUNT(*)
         FROM yellow_taxi_data
@@ -140,7 +151,6 @@ finally:
     con.close()
 
 
-# 7. Fail fast if critical checks fail
 print("\nVALIDATION SUMMARY")
 
 if failures:
