@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from prefect import flow, task
 from prefect.runtime import flow_run
+from prefect.schedules import Cron
 
 
 TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -92,6 +93,8 @@ def taxi_pipeline(
 if __name__ == "__main__":
     taxi_pipeline.serve(
         name="nyc-taxi-monthly",
-        cron="0 6 1 * *",
-        timezone="Asia/Kolkata",
+        schedule=Cron(
+            "0 6 1 * *",
+            timezone="Asia/Kolkata",
+        ),
     )
