@@ -12,7 +12,11 @@ from prefect.schedules import Cron
 TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
-@task(name="Download Taxi Data")
+@task(
+    name="Download Taxi Data",
+    retries=2,
+    retry_delay_seconds=10,
+)
 def download_data(year, month, service):
     subprocess.run(
         [
@@ -26,7 +30,11 @@ def download_data(year, month, service):
     )
 
 
-@task(name="Load Data into DuckDB")
+@task(
+    name="Load Data into DuckDB",
+    retries=2,
+    retry_delay_seconds=10,
+)
 def load_data(year, month, service):
     subprocess.run(
         [
@@ -41,16 +49,18 @@ def load_data(year, month, service):
 
 
 @task(name="Validate Data")
-def validate_data(year, month):
+def validate_data(year, month, service):
     subprocess.run(
         [
             sys.executable,
             "01-python-sql-ingestion/scripts/data_quality_checks.py",
             "--year", str(year),
             "--month", str(month),
+            "--service", service,
         ],
         check=True,
     )
+
 
 
 @flow(name="NYC Taxi Data Pipeline")
@@ -82,10 +92,11 @@ def taxi_pipeline(
     )
 
     validation_future = validate_data.submit(
-        year,
-        month,
-        wait_for=[load_future],
-    )
+    year,
+    month,
+    service,
+    wait_for=[load_future],
+)
 
     validation_future.result()
 
