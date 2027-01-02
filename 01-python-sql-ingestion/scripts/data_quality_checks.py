@@ -1,4 +1,3 @@
-
 import argparse
 from datetime import datetime
 
@@ -8,6 +7,7 @@ import duckdb
 parser = argparse.ArgumentParser()
 parser.add_argument("--year", type=int, required=True)
 parser.add_argument("--month", type=int, required=True)
+parser.add_argument("--service", default="yellow")
 args = parser.parse_args()
 
 if not 1 <= args.month <= 12:
@@ -20,9 +20,7 @@ if args.month == 12:
 else:
     end_date = datetime(args.year, args.month + 1, 1)
 
-DATABASE_PATH = "taxi_rides.duckdb"
-
-con = duckdb.connect(DATABASE_PATH, read_only=True)
+con = duckdb.connect("taxi_rides.duckdb", read_only=True)
 failures = []
 
 
@@ -37,22 +35,44 @@ def check(name, passed, details):
 try:
     print("RAW DATA QUALITY CHECKS")
     print(f"Validation period: {args.year}-{args.month:02d}")
+    print(f"Service: {args.service}")
 
-    tables = [
-        "yellow_taxi_data",
-        "taxi_zone_lookup",
+    partition_filter = """
+        source_year = ?
+        AND source_month = ?
+        AND source_service = ?
+    """
+
+    partition_params = [
+        args.year,
+        args.month,
+        args.service,
     ]
 
-    for table in tables:
-        count = con.execute(
-            f"SELECT COUNT(*) FROM {table}"
-        ).fetchone()[0]
+    taxi_count = con.execute(
+        f"""
+        SELECT COUNT(*)
+        FROM yellow_taxi_data
+        WHERE {partition_filter}
+        """,
+        partition_params,
+    ).fetchone()[0]
 
-        check(
-            f"{table} is not empty",
-            count > 0,
-            f"{count:,} records",
-        )
+    check(
+        "Taxi source partition is not empty",
+        taxi_count > 0,
+        f"{taxi_count:,} records",
+    )
+
+    zone_count = con.execute(
+        "SELECT COUNT(*) FROM taxi_zone_lookup"
+    ).fetchone()[0]
+
+    check(
+        "Taxi zone lookup is not empty",
+        zone_count > 0,
+        f"{zone_count:,} records",
+    )
 
     required_columns = [
         "tpep_pickup_datetime",
@@ -66,8 +86,13 @@ try:
 
     for column in required_columns:
         null_count = con.execute(
-            f'SELECT COUNT(*) FROM yellow_taxi_data '
-            f'WHERE "{column}" IS NULL'
+            f"""
+            SELECT COUNT(*)
+            FROM yellow_taxi_data
+            WHERE {partition_filter}
+              AND "{column}" IS NULL
+            """,
+            partition_params,
         ).fetchone()[0]
 
         check(
@@ -76,15 +101,19 @@ try:
             f"{null_count:,} nulls",
         )
 
-    taxi_duplicates = con.execute("""
+    taxi_duplicates = con.execute(
+        f"""
         SELECT COUNT(*)
         FROM (
             SELECT *
             FROM yellow_taxi_data
+            WHERE {partition_filter}
             GROUP BY ALL
             HAVING COUNT(*) > 1
         )
-    """).fetchone()[0]
+        """,
+        partition_params,
+    ).fetchone()[0]
 
     check(
         "No duplicate taxi records",
@@ -103,11 +132,15 @@ try:
         f"{zone_duplicates:,} duplicates",
     )
 
-    invalid_timestamps = con.execute("""
+    invalid_timestamps = con.execute(
+        f"""
         SELECT COUNT(*)
         FROM yellow_taxi_data
-        WHERE tpep_dropoff_datetime < tpep_pickup_datetime
-    """).fetchone()[0]
+        WHERE {partition_filter}
+          AND tpep_dropoff_datetime < tpep_pickup_datetime
+        """,
+        partition_params,
+    ).fetchone()[0]
 
     check(
         "Valid trip timestamps",
@@ -115,11 +148,15 @@ try:
         f"{invalid_timestamps:,} invalid records",
     )
 
-    negative_distances = con.execute("""
+    negative_distances = con.execute(
+        f"""
         SELECT COUNT(*)
         FROM yellow_taxi_data
-        WHERE trip_distance < 0
-    """).fetchone()[0]
+        WHERE {partition_filter}
+          AND trip_distance < 0
+        """,
+        partition_params,
+    ).fetchone()[0]
 
     check(
         "Non-negative trip distances",
@@ -127,23 +164,33 @@ try:
         f"{negative_distances:,} invalid records",
     )
 
-    outside_period = con.execute("""
+    outside_period = con.execute(
+        f"""
         SELECT COUNT(*)
         FROM yellow_taxi_data
-        WHERE tpep_pickup_datetime < ?
-           OR tpep_pickup_datetime >= ?
-    """, [start_date, end_date]).fetchone()[0]
+        WHERE {partition_filter}
+          AND (
+              tpep_pickup_datetime < ?
+              OR tpep_pickup_datetime >= ?
+          )
+        """,
+        partition_params + [start_date, end_date],
+    ).fetchone()[0]
 
     print(
         f"[INFO] Pickup records outside "
         f"{args.year}-{args.month:02d}: {outside_period:,}"
     )
 
-    negative_fares = con.execute("""
+    negative_fares = con.execute(
+        f"""
         SELECT COUNT(*)
         FROM yellow_taxi_data
-        WHERE fare_amount < 0
-    """).fetchone()[0]
+        WHERE {partition_filter}
+          AND fare_amount < 0
+        """,
+        partition_params,
+    ).fetchone()[0]
 
     print(f"[INFO] Negative fare records: {negative_fares:,}")
 
